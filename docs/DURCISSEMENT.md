@@ -248,18 +248,3 @@ axllent/mailpit:v1.21  jasonish/suricata:7.0.17 (base de g2/suricata-ndr:7.0.17)
 La section 7 du script contrôle automatiquement : lecture seule, `no-new-privileges`,
 `cap_drop`, ports hors boucle locale, tags `:latest`, permissions de `.env`,
 versionnement de `.env`, authentification d'EveBox et de Grafana, et TLS actif.
-
-```console
-==> 7. Durcissement (racine en lecture seule, capabilities, exposition)
-  [OK]   Racine en lecture seule sur les 9 services.
-  [OK]   no-new-privileges actif partout.
-  [OK]   cap_drop ALL par defaut, capabilities rendues au cas par cas.
-  [OK]   Aucun port publié hors de la boucle locale (127.0.0.1).
-  [OK]   Images épinglées (aucun tag :latest).
-  [OK]   .env lisible par son seul propriétaire (600).
-  [OK]   .env exclu de Git (.gitignore).
-  [OK]   Mots de passe applicatifs personnalisés (16 caractères minimum).
-  [OK]   EveBox impose une authentification (401 sans identifiants).
-  [OK]   Grafana impose une authentification (401 sans identifiants).
-  [OK]   TLS actif sur EveBox (HTTPS :5636) et Grafana (HTTPS :3000).
-```

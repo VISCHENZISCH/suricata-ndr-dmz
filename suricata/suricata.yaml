@@ -1,10 +1,10 @@
 %YAML 1.1
 ---
-# =============================================================================
+
 #  Suricata 7.0 - sonde NDR du Groupe 2
 #  Perimetre : DMZ Docker 172.20.0.0/24 (web, api, db, evebox)
 #  Mode : detection passive (IDS), capture af-packet sur le bridge Docker
-# =============================================================================
+
 
 vars:
   address-groups:
