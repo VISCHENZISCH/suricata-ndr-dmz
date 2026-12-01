@@ -60,7 +60,7 @@ groups:
         noDataState: OK
         execErrState: Error
         annotations:
-          summary: "Plus de 1 % des paquets capturés ont été abandonnés par le noyau avant analyse : la sonde est saturée (angles morts de détection)."
+          summary: "Sur les 5 dernières minutes, plus de 1 % des paquets capturés ont été abandonnés par le noyau avant analyse : la sonde est saturée (angles morts de détection)."
         labels:
           severity: warning
           category: infrastructure
@@ -71,7 +71,10 @@ groups:
             model:
               refId: A
               queryType: instant
-              expr: 'max(max_over_time({job="suricata", event_type="stats"} | json d="stats.capture.kernel_drops" | unwrap d [5m])) / max(max_over_time({job="suricata", event_type="stats"} | json p="stats.capture.kernel_packets" | unwrap p [5m]))'
+              # kernel_drops / kernel_packets sont des compteurs cumules depuis le
+              # demarrage : on compare leur progression sur la fenetre (max - min)
+              # pour obtenir le taux de perte recent, pas la moyenne historique.
+              expr: '(max(max_over_time({job="suricata", event_type="stats"} | json d="stats.capture.kernel_drops" | unwrap d [5m])) - max(min_over_time({job="suricata", event_type="stats"} | json d="stats.capture.kernel_drops" | unwrap d [5m]))) / (max(max_over_time({job="suricata", event_type="stats"} | json p="stats.capture.kernel_packets" | unwrap p [5m])) - max(min_over_time({job="suricata", event_type="stats"} | json p="stats.capture.kernel_packets" | unwrap p [5m])))'
           - refId: B
             datasourceUid: __expr__
             model: {refId: B, type: reduce, expression: A, reducer: last, settings: {mode: dropNN}}
@@ -114,13 +117,13 @@ groups:
               conditions:
                 - evaluator: {type: gt, params: [3]}
       - uid: sec-sev1
-        title: "SEC - Injection SQL / traversée de répertoires (sévérité 1)"
+        title: "SEC - Attaque critique de sévérité 1 (injection SQL, traversée...)"
         condition: C
         for: 0s
         noDataState: OK
         execErrState: Error
         annotations:
-          summary: "Au moins une alerte de sévérité 1 (attaque applicative : injection SQL, traversée de répertoires) détectée par Suricata."
+          summary: "Au moins une alerte de sévérité 1 détectée par Suricata (règles G2 d'injection SQL et de traversée de répertoires, ou toute signature ET de priorité 1)."
         labels:
           severity: critical
           category: security

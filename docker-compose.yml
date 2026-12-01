@@ -42,7 +42,7 @@ services:
       - "127.0.0.1:8082:80"
     depends_on:
       api:
-        condition: service_started
+        condition: service_healthy
     volumes:
       - ./dmz/web:/usr/share/nginx/html:ro
       - ./dmz/web/nginx.conf:/etc/nginx/conf.d/default.conf:ro
@@ -157,6 +157,7 @@ services:
     logging: *default-logging
     volumes:
       - tls-certs:/certs
+      - tls-ca:/ca
     read_only: true
     tmpfs:
       - /tmp
@@ -316,7 +317,9 @@ services:
     hostname: promtail
     networks: [monitoring]
     command: ["-config.file=/etc/promtail/promtail.yaml"]
-    depends_on: [loki]
+    depends_on:
+      loki:
+        condition: service_healthy
     volumes:
       - ./promtail/promtail.yaml:/etc/promtail/promtail.yaml:ro
       - promtail-pos:/positions
@@ -347,6 +350,12 @@ services:
     entrypoint: ["/bin/sh", "/usr/local/bin/mailpit-entrypoint.sh"]
     ports:
       - "127.0.0.1:8025:8025"
+    healthcheck:
+      test: ["CMD", "/mailpit", "readyz"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
     read_only: true
     tmpfs:
       - /tmp
@@ -452,3 +461,4 @@ volumes:
   promtail-pos:
   grafana-data:
   tls-certs:
+  tls-ca:

@@ -2,17 +2,22 @@
 set -eu
 
 CERTS_DIR="/certs"
+# La cle privee de l'AC vit dans un volume reserve a tls-init (/ca) : le volume
+# /certs est monte dans evebox et grafana, qui n'ont besoin que de ca.crt et de
+# leur propre paire. Une compromission d'EveBox ne livre ainsi pas de quoi
+# signer de nouveaux certificats reconnus par l'AC.
+CA_DIR="/ca"
 WORK_DIR="/tmp/tls-work"
 CA_DAYS=3650
 LEAF_DAYS=825
 
-mkdir -p "$CERTS_DIR" "$WORK_DIR"
+mkdir -p "$CERTS_DIR" "$CA_DIR" "$WORK_DIR"
 trap 'rm -rf "$WORK_DIR"' EXIT
 
 fix_perms() {
-    chown 0:0 "$CERTS_DIR/ca.crt" "$CERTS_DIR/ca.key" "$CERTS_DIR/evebox.crt" "$CERTS_DIR/evebox.key"
+    chown 0:0 "$CERTS_DIR/ca.crt" "$CA_DIR/ca.key" "$CERTS_DIR/evebox.crt" "$CERTS_DIR/evebox.key"
     chmod 644 "$CERTS_DIR/ca.crt" "$CERTS_DIR/evebox.crt"
-    chmod 600 "$CERTS_DIR/ca.key" "$CERTS_DIR/evebox.key"
+    chmod 600 "$CA_DIR/ca.key" "$CERTS_DIR/evebox.key"
 
     # Grafana (grafana/grafana:11.3.0) tourne sous l'UID/GID 472
     chmod 644 "$CERTS_DIR/grafana.crt"
@@ -21,9 +26,10 @@ fix_perms() {
 }
 
 certs_valid() {
-    for f in ca.crt ca.key evebox.crt evebox.key grafana.crt grafana.key; do
+    for f in ca.crt evebox.crt evebox.key grafana.crt grafana.key; do
         [ -s "$CERTS_DIR/$f" ] || return 1
     done
+    [ -s "$CA_DIR/ca.key" ] || return 1
     openssl verify -CAfile "$CERTS_DIR/ca.crt" "$CERTS_DIR/evebox.crt" >/dev/null 2>&1 || return 1
     openssl verify -CAfile "$CERTS_DIR/ca.crt" "$CERTS_DIR/grafana.crt" >/dev/null 2>&1 || return 1
 }
@@ -59,12 +65,16 @@ EOF
     openssl x509 -req \
         -in "$WORK_DIR/${name}.csr" \
         -CA "$CERTS_DIR/ca.crt" \
-        -CAkey "$CERTS_DIR/ca.key" \
+        -CAkey "$CA_DIR/ca.key" \
         -CAcreateserial -CAserial "$WORK_DIR/ca.srl" \
         -out "$CERTS_DIR/${name}.crt" \
         -days "$LEAF_DAYS" -sha256 \
         -extfile "$WORK_DIR/${name}.cnf" -extensions v3_req
 }
+
+# Anciennes installations : la cle de l'AC etait dans le volume partage. Elle
+# en est retiree ; faute de cle dans /ca, tout est regenere (nouvelle AC).
+rm -f "$CERTS_DIR/ca.key"
 
 if certs_valid; then
     fix_perms
@@ -94,7 +104,7 @@ EOF
 
 openssl req -x509 -new -nodes -newkey rsa:2048 \
     -days "$CA_DAYS" -sha256 \
-    -keyout "$CERTS_DIR/ca.key" \
+    -keyout "$CA_DIR/ca.key" \
     -out "$CERTS_DIR/ca.crt" \
     -config "$WORK_DIR/ca.cnf"
 

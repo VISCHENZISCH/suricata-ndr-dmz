@@ -128,11 +128,12 @@ Détail complet, commandes de preuve et risques acceptés : [`docs/DURCISSEMENT.
 
 - **Secrets** dans `.env` (mode `600`, ignoré par Git, modèle `.env.example`) ; mots de passe générés aléatoirement, aucun compte par défaut.
 - **Authentification** obligatoire sur EveBox (`/api/alerts` → 401) et Grafana (accès anonyme et inscription désactivés) ; PostgreSQL en SCRAM-SHA-256 sur socket **et** réseau (`dmz/db/harden-hba.sh`).
-- **Exposition** limitée à `127.0.0.1` (`8082`, `5636`, `3001`, `8025`) ; `api`, `db`, `loki`, `promtail` non publiés.
+- **Exposition** limitée à `127.0.0.1` (`8082`, `5636`, `3000`, `8025`) ; `api`, `db`, `loki`, `promtail` non publiés.
 - **Conteneurs** : `read_only: true` et `no-new-privileges: true` sur les 9 services, `cap_drop: [ALL]` partout avec `cap_add` justifié service par service (`web`, `db`, `suricata`, `tls-init` uniquement), comptes non-root (`apiuser`, grafana `472`, loki `10001`) ou abandon de privilèges (`postgres`, `suricata`).
-- **TLS** : les consoles d'administration (EveBox, Grafana) sont servies en HTTPS via une AC locale auto-signée générée au premier lancement par le service `tls-init`. Le trafic DMZ (`web` :8082) reste en HTTP pour que Suricata conserve sa visibilité L7.
+- **TLS** : les consoles d'administration (EveBox, Grafana) sont servies en HTTPS via une AC locale auto-signée générée au premier lancement par le service `tls-init`. La clé privée de l'AC reste dans un volume propre à `tls-init`. Le trafic DMZ (`web` :8082) reste en HTTP pour que Suricata conserve sa visibilité L7.
 - **Images** épinglées (aucun `:latest`), journalisation `json-file` bornée à 10 Mo × 3, healthchecks sur les 9 services.
-- **Application** : mots de passe en scrypt (16 Mio par calcul, ancien SHA-256 ré-haché à la connexion), en-têtes de sécurité et `server_tokens off` sur Nginx, cookie `HttpOnly`/`SameSite=Lax`, CORS restreint.
+- **Rétention** : `eve.json` et `stats.log` tournent au-delà de 100 Mo (3 archives, `suricatasc -c reopen-log-files`, réglable via `ROTATE_MAX_MB` / `ROTATE_KEEP`) ; Loki purge les logs de plus de 7 jours (comme EveBox).
+- **Application** : mots de passe en scrypt (16 Mio par calcul, ancien SHA-256 ré-haché à la connexion), limitation de débit Nginx sur `/api/login` et `/api/register` (10 req/min par IP, rafale 5, puis `429`), validation des entrées et conflits renvoyés en `409` (jamais de `500`), en-têtes de sécurité et `server_tokens off` sur Nginx, cookie `HttpOnly`/`SameSite=Lax`, CORS restreint.
 - **Vérification** automatique : `./scripts/check-lab.sh` (section 7).
 
 ## Structure du dépôt

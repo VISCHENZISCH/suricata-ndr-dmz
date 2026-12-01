@@ -50,9 +50,9 @@ données restent derrière `/api/*`, protégées par l'authentification.
 **Grafana** : accès anonyme et inscription désactivés, API fermée sans session :
 
 ```console
-$ curl -sk -o /dev/null -w '%{http_code}\n' https://127.0.0.1:3001/api/dashboards/home
+$ curl -sk -o /dev/null -w '%{http_code}\n' https://127.0.0.1:3000/api/dashboards/home
 401
-$ curl -sk -o /dev/null -w '%{http_code}\n' https://127.0.0.1:3001/dashboard
+$ curl -sk -o /dev/null -w '%{http_code}\n' https://127.0.0.1:3000/dashboard
 302   # redirection vers /login
 ```
 
@@ -101,7 +101,7 @@ Seuls quatre ports sortent du réseau Docker, tous sur la boucle locale :
 |---|---|---|
 | `127.0.0.1:8082` | web | portail |
 | `127.0.0.1:5636` | evebox | console d'alertes |
-| `127.0.0.1:3001` | grafana | dashboards (3000 occupé sur cette machine, voir `docker-compose.override.yml`) |
+| `127.0.0.1:3000` | grafana | dashboards (port modifiable via `docker-compose.override.yml`, voir README) |
 | `127.0.0.1:8025` | mailpit | boîte de réception des alertes |
 
 `api` (8000), `db` (5432), `loki` (3100) et `promtail` (9080) ne sont joignables
@@ -197,7 +197,7 @@ Le service utilitaire `tls-init` (`tls/Dockerfile`, image `g2/tls-init:1.0`)
 s'exécute une seule fois au `docker compose up` (avant `evebox` et `grafana`)
 et génère dans le volume partagé `tls-certs` :
 
-- une **AC locale** (`ca.crt` / `ca.key`, RSA 2048, 10 ans) ;
+- une **AC locale** (`ca.crt`, RSA 2048, 10 ans) ; sa clé privée `ca.key` reste dans le volume `tls-ca`, monté uniquement dans `tls-init` (jamais dans `evebox` ni `grafana`) ;
 - un certificat **EveBox** (`evebox.crt` / `evebox.key`, SAN `DNS:evebox`, `DNS:localhost`, `IP:127.0.0.1`, `IP:172.20.0.14`) ;
 - un certificat **Grafana** (`grafana.crt` / `grafana.key`, SAN `DNS:grafana`, `DNS:localhost`, `IP:127.0.0.1`), propriétaire UID `472`.
 

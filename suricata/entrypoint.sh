@@ -72,7 +72,54 @@ if ! ip link set dev "$IFACE" promisc on; then
     exit 1
 fi
 
+# Rotation des journaux par taille. Sans elle, eve.json (flux, netflow, stats
+# toutes les 30 s, charge utile des alertes) grossit sans fin dans le volume et
+# finit par remplir le disque de l'hote. Le fichier courant est renomme en
+# eve.json.1 (puis .2, .3...) et Suricata rouvre un fichier neuf via son socket
+# de commande. Le suffixe .N ne correspond pas au motif "eve.*.json" d'EveBox :
+# les archives ne sont donc pas reimportees en double.
+ROTATE_MAX_MB="${ROTATE_MAX_MB:-100}"
+ROTATE_KEEP="${ROTATE_KEEP:-3}"
+ROTATE_CHECK_SECONDS="${ROTATE_CHECK_SECONDS:-300}"
+
+rotate_file() {
+    path="$1"
+    i="$ROTATE_KEEP"
+    while [ "$i" -gt 1 ]; do
+        prev=$((i - 1))
+        [ -f "${path}.${prev}" ] && mv -f "${path}.${prev}" "${path}.${i}"
+        i="$prev"
+    done
+    mv -f "$path" "${path}.1"
+}
+
+rotate_logs() {
+    max_bytes=$((ROTATE_MAX_MB * 1024 * 1024))
+    while sleep "$ROTATE_CHECK_SECONDS"; do
+        rotated=0
+        for name in eve.json stats.log; do
+            path="/var/log/suricata/${name}"
+            [ -f "$path" ] || continue
+            size=$(stat -c %s "$path" 2>/dev/null || echo 0)
+            if [ "$size" -ge "$max_bytes" ]; then
+                rotate_file "$path"
+                rotated=1
+            fi
+        done
+        if [ "$rotated" -eq 1 ]; then
+            if suricatasc -c reopen-log-files >/dev/null 2>&1; then
+                echo "[suricata] Rotation des journaux (> ${ROTATE_MAX_MB} Mo, ${ROTATE_KEEP} archives)."
+            else
+                echo "[suricata] Rotation : reopen-log-files a echoue." >&2
+            fi
+        fi
+    done
+}
+
+rotate_pid=""
+
 cleanup() {
+    [ -n "$rotate_pid" ] && kill "$rotate_pid" 2>/dev/null || true
     ip link set dev "$IFACE" promisc off 2>/dev/null || true
 }
 
@@ -83,6 +130,9 @@ suricata \
     --group suricata \
     --pidfile /var/run/suricata/suricata.pid &
 suricata_pid=$!
+
+rotate_logs &
+rotate_pid=$!
 
 trap 'kill -TERM "$suricata_pid" 2>/dev/null || true' INT TERM
 

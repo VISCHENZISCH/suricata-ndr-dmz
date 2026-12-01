@@ -48,16 +48,17 @@ alert dns $EXTERNAL_NET any -> any any ( \
 # *****************************************************************************
 # 4. Requete DNS a label tres long (tunnel ou exfiltration)
 #    Objectif : un label de plus de 40 caracteres dans un nom de domaine
-#    n'a pratiquement aucun usage legitime sur ce perimetre.
+#    n'a pratiquement aucun usage legitime sur ce perimetre. Tous les labels
+#    sont examines (rev 2) : a.<payload>.exfil.example ne passe plus.
 # *****************************************************************************
 
 alert dns $EXTERNAL_NET any -> any any ( \
     msg:"G2 - Requete DNS a label tres long (tunnel ou exfiltration)"; \
     dns.query; \
-    pcre:"/^[a-z0-9_-]{40,}\./i"; \
+    pcre:"/(?:^|\.)[a-z0-9_-]{40,}\./i"; \
     classtype:bad-unknown; \
     metadata:groupe G2, pilier epreuve-du-feu, technique T1048; \
-    sid:2000004; rev:1;)
+    sid:2000004; rev:2;)
 
 # *****************************************************************************
 # 5. Requete DNS vers un domaine de tunnel ou de relais dynamique

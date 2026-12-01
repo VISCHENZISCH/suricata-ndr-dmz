@@ -1,4 +1,5 @@
 import os
+import re
 import hmac
 import hashlib
 import secrets
@@ -8,6 +9,7 @@ from fastapi import FastAPI, Depends, Form, HTTPException, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import RedirectResponse
 from sqlalchemy import create_engine, text, URL
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
 DATABASE_URL = URL.create(
@@ -70,6 +72,15 @@ SCRYPT_N = 2 ** 14
 SCRYPT_R = 8
 SCRYPT_P = 1
 SCRYPT_DKLEN = 32
+
+# Bornes des champs : alignees sur le schema (email VARCHAR(254),
+# username VARCHAR(50)). Un mot de passe trop long n'apporte rien et allonge
+# le calcul scrypt.
+EMAIL_MAX = 254
+USERNAME_MAX = 50
+PASSWORD_MIN = 8
+PASSWORD_MAX = 256
+EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
 
 def _prune_sessions(now: float) -> None:
@@ -153,6 +164,25 @@ def me(request: Request):
     return {"email": session["email"], "username": session["username"]}
 
 
+def _free_username(db: Session, email: str) -> str:
+    """Derive un nom d'utilisateur unique de la partie locale de l'e-mail.
+
+    alice@a.com et alice@b.com donneraient sinon le meme username, ce qui
+    violerait la contrainte UNIQUE. On tronque a la taille de la colonne et on
+    ajoute un suffixe aleatoire en cas de collision.
+    """
+    base = email.split("@")[0][: USERNAME_MAX - 7] or "user"
+    candidate = base
+    for _ in range(5):
+        taken = db.execute(
+            text("SELECT 1 FROM users WHERE username = :u"), {"u": candidate}
+        ).fetchone()
+        if not taken:
+            return candidate
+        candidate = f"{base}-{secrets.token_hex(3)}"
+    return candidate
+
+
 # Register
 @app.post("/api/register")
 def register(
@@ -161,10 +191,15 @@ def register(
     password_confirm: str = Form(...),
     db: Session = Depends(get_db),
 ):
+    email = email.strip()
+    if len(email) > EMAIL_MAX or not EMAIL_RE.match(email):
+        raise HTTPException(400, "Adresse e-mail invalide.")
     if password != password_confirm:
         raise HTTPException(400, "Les mots de passe ne correspondent pas.")
-    if len(password) < 8:
+    if len(password) < PASSWORD_MIN:
         raise HTTPException(400, "Le mot de passe doit contenir au moins 8 caractères.")
+    if len(password) > PASSWORD_MAX:
+        raise HTTPException(400, "Le mot de passe est trop long (256 caractères maximum).")
 
     exists = db.execute(
         text("SELECT 1 FROM users WHERE email = :e"), {"e": email}
@@ -173,14 +208,20 @@ def register(
         raise HTTPException(409, "Un compte avec cet e-mail existe déjà.")
 
     pw_hash = hash_password(password)
-    db.execute(
-        text(
-            "INSERT INTO users (email, username, password_hash) "
-            "VALUES (:email, :username, :pw)"
-        ),
-        {"email": email, "username": email.split("@")[0], "pw": pw_hash},
-    )
-    db.commit()
+    try:
+        db.execute(
+            text(
+                "INSERT INTO users (email, username, password_hash) "
+                "VALUES (:email, :username, :pw)"
+            ),
+            {"email": email, "username": _free_username(db, email), "pw": pw_hash},
+        )
+        db.commit()
+    except IntegrityError:
+        # Course entre deux inscriptions simultanees : la contrainte UNIQUE
+        # tranche, on renvoie un conflit plutot qu'une erreur 500.
+        db.rollback()
+        raise HTTPException(409, "Un compte avec cet e-mail existe déjà.")
     return RedirectResponse(url="/login.html", status_code=303)
 
 
@@ -192,6 +233,9 @@ def login(
     password: str = Form(...),
     db: Session = Depends(get_db),
 ):
+    email = email.strip()
+    if len(email) > EMAIL_MAX or len(password) > PASSWORD_MAX:
+        raise HTTPException(401, "E-mail ou mot de passe incorrect.")
     row = db.execute(
         text("SELECT password_hash, username FROM users WHERE email = :e"),
         {"e": email},
